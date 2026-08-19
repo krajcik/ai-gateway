@@ -3257,10 +3257,32 @@ function rewriteVirtualStandardInputContentMediaReferences(
     };
   }
 
+  if (item.type === 'input_image') {
+    const reference = findVirtualMultimodalReference(item.image_url, references);
+    return reference
+      ? { type: 'input_text', text: `[media_ref:${reference.id}]` }
+      : item;
+  }
+
   if (item.type === 'tool_result') {
+    const matchedImages = (item.images ?? [])
+      .map((image) => ({
+        image,
+        reference: findVirtualMultimodalReference(image.image_url, references)
+      }));
+    const mediaRefs = matchedImages
+      .map(({ reference }) => reference ? `[media_ref:${reference.id}]` : '')
+      .filter(Boolean);
+    const images = matchedImages
+      .filter(({ reference }) => !reference)
+      .map(({ image }) => image);
     return {
       ...item,
-      content: replaceVirtualMultimodalReferenceString(item.content, references)
+      content: [
+        replaceVirtualMultimodalReferenceString(item.content, references),
+        ...mediaRefs
+      ].filter(Boolean).join('\n'),
+      images: images.length > 0 ? images : undefined
     };
   }
 
@@ -3295,6 +3317,15 @@ function replaceVirtualMultimodalReferenceValue(
     rewritten[key] = replaceVirtualMultimodalReferenceValue(child, references);
   }
   return rewritten;
+}
+
+function findVirtualMultimodalReference(
+  value: string,
+  references: VirtualMultimodalReference[]
+): VirtualMultimodalReference | undefined {
+  return references.find((reference) =>
+    value === reference.value || value.endsWith(`;base64,${reference.value}`)
+  );
 }
 
 function replaceVirtualMultimodalReferenceString(

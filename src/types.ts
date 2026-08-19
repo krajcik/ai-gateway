@@ -934,11 +934,17 @@ export interface StandardResponse {
   finish_reason?: string;
 }
 
+export interface StandardRequestInputImageContent {
+  type: 'input_image';
+  image_url: string;
+}
+
 export type StandardRequestInputContent =
   | {
       type: 'input_text';
       text: string;
     }
+  | StandardRequestInputImageContent
   | {
       type: 'tool_use';
       id: string;
@@ -951,6 +957,7 @@ export type StandardRequestInputContent =
       tool_use_id: string;
       name?: string;
       content: string;
+      images?: StandardRequestInputImageContent[];
       is_error?: boolean;
       result_format?: 'function' | 'web_search';
       tool_references?: string[];

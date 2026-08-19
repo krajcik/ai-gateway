@@ -565,16 +565,12 @@ function standardInputToOpenAIResponsesInput(
       continue;
     }
 
-    if (text) {
+    const userContent = standardInputToOpenAIResponsesUserContent(message.content);
+    if (userContent.length > 0) {
       items.push({
         type: 'message',
         role,
-        content: [
-          {
-            type: 'input_text',
-            text
-          }
-        ]
+        content: userContent
       });
     }
 
@@ -638,16 +634,50 @@ function standardInputToOpenAIResponsesInput(
       items.push({
         type: 'function_call_output',
         call_id: toolResult.tool_call_id,
-        output: appendToolReferencesToResultContent(
-          toolResult.content,
-          toolResult.tool_references,
-          tools
-        )
+        output: openAIResponsesToolResultOutput(toolResult, tools)
       });
     }
   }
 
   return items;
+}
+
+function standardInputToOpenAIResponsesUserContent(
+  content: StandardRequestInputContent[]
+): Array<Record<string, unknown>> {
+  const parts: Array<Record<string, unknown>> = [];
+  const text = extractStandardInputTextContent(content);
+  if (text) {
+    parts.push({ type: 'input_text', text });
+  }
+  for (const item of content) {
+    if (item.type === 'input_image') {
+      parts.push({ type: 'input_image', image_url: item.image_url });
+    }
+  }
+  return parts;
+}
+
+function openAIResponsesToolResultOutput(
+  toolResult: ReturnType<typeof collectUserToolResults>[number],
+  tools?: unknown[]
+): string | Array<Record<string, unknown>> {
+  const text = appendToolReferencesToResultContent(
+    toolResult.content,
+    toolResult.tool_references,
+    tools
+  );
+  if (!toolResult.images?.length) {
+    return text;
+  }
+
+  return [
+    ...(text ? [{ type: 'input_text', text }] : []),
+    ...toolResult.images.map((image) => ({
+      type: 'input_image',
+      image_url: image.image_url
+    }))
+  ];
 }
 
 function extractStandardInputTextContent(content: StandardRequestInputContent[]): string {
@@ -731,23 +761,20 @@ function collectAssistantReasoning(content: StandardRequestInputContent[]):
   };
 }
 
-function collectUserToolResults(
-  content: StandardRequestInputContent[],
-  includeToolSearchOutputs = false
-): Array<{
+type StandardUserToolResult = {
   tool_call_id: string;
   content: string;
+  images?: Array<Extract<StandardRequestInputContent, { type: 'input_image' }>>;
   is_error?: boolean;
   result_format?: 'function' | 'web_search';
   tool_references?: string[];
-}> {
-  const toolResults: Array<{
-    tool_call_id: string;
-    content: string;
-    is_error?: boolean;
-    result_format?: 'function' | 'web_search';
-    tool_references?: string[];
-  }> = [];
+};
+
+function collectUserToolResults(
+  content: StandardRequestInputContent[],
+  includeToolSearchOutputs = false
+): StandardUserToolResult[] {
+  const toolResults: StandardUserToolResult[] = [];
   for (const item of content) {
     if (item.type === 'tool_search_output') {
       if (includeToolSearchOutputs) {
@@ -766,6 +793,7 @@ function collectUserToolResults(
     toolResults.push({
       tool_call_id: item.tool_use_id,
       content: item.content,
+      images: item.images,
       is_error: item.is_error,
       result_format: item.result_format,
       tool_references: item.tool_references

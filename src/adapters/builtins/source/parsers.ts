@@ -1338,6 +1338,12 @@ function extractAnthropicMessageContent(
       continue;
     }
 
+    const image = role === 'user' ? normalizeAnthropicImageBlock(block) : null;
+    if (image) {
+      normalized.push(image);
+      continue;
+    }
+
     if (blockType === 'tool_use' && role === 'assistant') {
       const id = asString(block.id);
       const name = asString(block.name);
@@ -1365,10 +1371,12 @@ function extractAnthropicMessageContent(
         continue;
       }
 
+      const normalizedContent = normalizeAnthropicToolResultContent(block.content);
       const toolResult: StandardRequestInputContent = {
         type: 'tool_result',
         tool_use_id: toolUseId,
-        content: normalizeAnthropicToolResultContent(block.content)
+        content: normalizedContent.text,
+        ...(normalizedContent.images.length > 0 ? { images: normalizedContent.images } : {})
       };
       const toolReferences = extractAnthropicToolReferences(block.content);
       if (toolReferences.length > 0) {
@@ -1462,49 +1470,90 @@ function normalizeAnthropicThinkingBlock(
   return null;
 }
 
-function normalizeAnthropicToolResultContent(content: unknown): string {
+function normalizeAnthropicToolResultContent(content: unknown): {
+  text: string;
+  images: Array<Extract<StandardRequestInputContent, { type: 'input_image' }>>;
+} {
+  const images = (Array.isArray(content) ? content : [content])
+    .map(normalizeAnthropicImageBlock)
+    .filter((image): image is Extract<StandardRequestInputContent, { type: 'input_image' }> => Boolean(image));
+
   if (typeof content === 'string') {
-    return content;
+    return { text: content, images };
   }
 
   if (Array.isArray(content)) {
     const residualContent = content.filter(
-      (item) => !isObject(item) || asString(item.type) !== 'tool_reference'
+      (item) => !isObject(item) || !['image', 'tool_reference'].includes(asString(item.type) || '')
     );
     const text = residualContent.map(extractTextFromPart).filter(Boolean).join('\n').trim();
     if (text) {
-      return text;
+      return { text, images };
     }
 
     if (residualContent.length === 0) {
-      return '';
+      return { text: '', images };
     }
 
     try {
-      return JSON.stringify(residualContent);
+      return { text: JSON.stringify(residualContent), images };
     } catch {
-      return '';
+      return { text: '', images };
     }
   }
 
   if (isObject(content)) {
+    if (asString(content.type) === 'image') {
+      return { text: '', images };
+    }
+
     const text = extractTextFromPart(content);
     if (text) {
-      return text;
+      return { text, images };
     }
 
     try {
-      return JSON.stringify(content);
+      return { text: JSON.stringify(content), images };
     } catch {
-      return '';
+      return { text: '', images };
     }
   }
 
   if (typeof content === 'number' || typeof content === 'boolean') {
-    return String(content);
+    return { text: String(content), images };
   }
 
-  return '';
+  return { text: '', images };
+}
+
+function normalizeAnthropicImageBlock(
+  block: unknown
+): Extract<StandardRequestInputContent, { type: 'input_image' }> | null {
+  if (!isObject(block) || asString(block.type) !== 'image' || !isObject(block.source)) {
+    return null;
+  }
+
+  const sourceType = asString(block.source.type);
+  if (sourceType === 'base64') {
+    const mediaType = asString(block.source.media_type)?.trim();
+    const data = asString(block.source.data)?.trim();
+    if (!mediaType || !/^image\/[a-z0-9.+-]+$/i.test(mediaType) || !data) {
+      return null;
+    }
+    return {
+      type: 'input_image',
+      image_url: `data:${mediaType};base64,${data}`
+    };
+  }
+
+  if (sourceType === 'url') {
+    const url = asString(block.source.url)?.trim();
+    if (url && /^https?:\/\//i.test(url)) {
+      return { type: 'input_image', image_url: url };
+    }
+  }
+
+  return null;
 }
 
 function extractAnthropicToolReferences(content: unknown): string[] {

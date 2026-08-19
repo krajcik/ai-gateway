@@ -1027,6 +1027,59 @@ describe('virtual model multimodal reference rewriting', () => {
     expect(serializedInput).not.toContain(base64);
   });
 
+  it('rewrites normalized Anthropic tool result images for Fusion', () => {
+    const base64 = 'd'.repeat(64);
+    const rewrite = rewriteVirtualModelMultimodalInput(
+      {
+        model: 'claude-3-5-sonnet:cua',
+        input: [
+          {
+            type: 'message',
+            role: 'user',
+            content: [
+              {
+                type: 'tool_result',
+                tool_use_id: 'toolu_cua',
+                content: '',
+                images: [
+                  {
+                    type: 'input_image',
+                    image_url: `data:image/png;base64,${base64}`
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        messages: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'tool_result',
+                tool_use_id: 'toolu_cua',
+                content: [
+                  {
+                    type: 'image',
+                    source: { type: 'base64', media_type: 'image/png', data: base64 }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      'anthropic_messages'
+    );
+
+    const serializedInput = JSON.stringify(rewrite.request.input);
+    expect(serializedInput).toContain(`[media_ref:${rewrite.references[0]!.id}]`);
+    expect(serializedInput).not.toContain(base64);
+    expect(serializedInput).not.toContain('input_image');
+  });
+
   it('rewrites Gemini functionResponse multimodal output', () => {
     const base64 = 'e'.repeat(64);
     const responseContent = [

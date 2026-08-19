@@ -165,6 +165,121 @@ describe('openAIResponsesTargetAdapter', () => {
     expect(body.stop).toEqual(['</block>']);
   });
 
+  it('forwards Anthropic images to OpenAI Responses input', () => {
+    const body = buildAnthropicOpenAITargetBody(
+      {
+        model: 'gpt-5.6-sol',
+        max_tokens: 128,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'Describe this screenshot.' },
+              {
+                type: 'image',
+                source: {
+                  type: 'base64',
+                  media_type: 'image/png',
+                  data: 'iVBORw0KGgo='
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        name: 'codex-api',
+        type: 'openai_responses',
+        models: ['gpt-5.6-sol']
+      }
+    );
+
+    expect(body.input).toEqual([
+      {
+        type: 'message',
+        role: 'user',
+        content: [
+          { type: 'input_text', text: 'Describe this screenshot.' },
+          {
+            type: 'input_image',
+            image_url: 'data:image/png;base64,iVBORw0KGgo='
+          }
+        ]
+      }
+    ]);
+  });
+
+  it('forwards Anthropic tool result images without serializing Base64 as text', () => {
+    const body = buildAnthropicOpenAITargetBody(
+      {
+        model: 'gpt-5.6-sol',
+        max_tokens: 128,
+        messages: [
+          { role: 'user', content: 'Read the screenshot.' },
+          {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool_use',
+                id: 'call_read',
+                name: 'Read',
+                input: { file_path: '/tmp/screenshot.png' }
+              }
+            ]
+          },
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'tool_result',
+                tool_use_id: 'call_read',
+                content: [
+                  {
+                    type: 'image',
+                    source: {
+                      type: 'base64',
+                      media_type: 'image/png',
+                      data: 'iVBORw0KGgo='
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        name: 'codex-api',
+        type: 'openai_responses',
+        models: ['gpt-5.6-sol']
+      }
+    );
+
+    expect(body.input).toEqual([
+      {
+        type: 'message',
+        role: 'user',
+        content: [{ type: 'input_text', text: 'Read the screenshot.' }]
+      },
+      {
+        type: 'function_call',
+        call_id: 'call_read',
+        name: 'Read',
+        arguments: '{"file_path":"/tmp/screenshot.png"}'
+      },
+      {
+        type: 'function_call_output',
+        call_id: 'call_read',
+        output: [
+          {
+            type: 'input_image',
+            image_url: 'data:image/png;base64,iVBORw0KGgo='
+          }
+        ]
+      }
+    ]);
+  });
+
   it('encodes assistant history as output_text for OpenAI Responses targets', () => {
     const body = buildOpenAIResponsesBodyFromStandardRequest({
       model: 'gpt-5.6-sol',
